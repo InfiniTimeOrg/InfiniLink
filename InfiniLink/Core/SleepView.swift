@@ -232,6 +232,9 @@ struct SleepView: View {
         guard let start = lastNight.first?.start, let end = lastNight.last?.end else {
             return NSLocalizedString("No sleep recorded last night", comment: "")
         }
+        if SleepAnalyzer.window(containing: start)?.start != SleepAnalyzer.latestWindow()?.start {
+            return "\(start.formatted(.dateTime.weekday(.abbreviated).hour().minute())) – \(end.formatted(.dateTime.hour().minute()))"
+        }
         return "\(start.formatted(.dateTime.hour().minute())) – \(end.formatted(.dateTime.hour().minute()))"
     }
 
