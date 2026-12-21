@@ -115,6 +115,10 @@ struct HeartChartView: View {
         heartPointMarkMode == "average" ? point.average : point.median
     }
     
+    func clamped(_ bpm: Double) -> Double { // any bars outside the y domain cause the labels to clip
+        min(max(bpm, Double(yDomain.lowerBound)), Double(yDomain.upperBound))
+    }
+    
     func updateYScale() {
         let heartSettings = NotificationSettingsManager.shared.settings.heartSettings
         
@@ -245,8 +249,8 @@ struct HeartChartView: View {
     func chartContent(for point: HeartChartDataPoint, selected: HeartChartDataPoint?) -> some ChartContent {
         BarMark(
             x: .value("Time", point.date),
-            yStart: .value("Min", point.min),
-            yEnd: .value("Max", point.max),
+            yStart: .value("Min", clamped(point.min)),
+            yEnd: .value("Max", clamped(point.max)),
             width: 7
         )
         .foregroundStyle(darkHeartColor)
@@ -255,7 +259,7 @@ struct HeartChartView: View {
         
         PointMark(
             x: .value("Time", point.date),
-            y: .value("BPM", pointMarkValue(for: point))
+            y: .value("BPM", clamped(pointMarkValue(for: point)))
         )
         .foregroundStyle(heartColor)
         .symbolSize(CGSize(width: 7, height: 7))
@@ -300,7 +304,13 @@ struct HeartChartView: View {
         .chartYAxis {
             AxisMarks(position: .trailing, values: Array(stride(from: 0, through: yDomain.upperBound, by: 25))) { value in
                 AxisGridLine()
-                AxisValueLabel()
+                AxisValueLabel {
+                    // Keep the width constant because changes move the scroll position by that much per day of history
+                    ZStack(alignment: .leading) {
+                        Text(verbatim: "000").hidden()
+                        Text("\(value.as(Int.self) ?? 0)")
+                    }
+                }
             }
         }
     }
