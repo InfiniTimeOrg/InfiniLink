@@ -115,6 +115,7 @@ class SleepManager: ObservableObject {
         }
 
         let dismissedNaps = UserDefaults.standard.array(forKey: dismissedNapsKey) as? [[Double]] ?? []
+        let hasSchedule = schedule.enabled
 
         let context = persistenceController.container.newBackgroundContext()
         context.perform {
@@ -127,18 +128,22 @@ class SleepManager: ObservableObject {
                 let activity = self.activity(in: analysisWindow, deviceId: deviceId, context: context)
                 let heartRates = self.heartRates(in: analysisWindow, deviceId: deviceId, context: context)
                 let offWrist = self.chargerIntervals(in: analysisWindow, deviceId: deviceId, context: context)
+                // Sleep that's over well before bedtime is an evening nap
+                let napCutoff = hasSchedule ? window.start.addingTimeInterval(Double(SleepAnalyzer.earlySleepMinutes) * 60) : window.start
                 var detected = [DetectedSleep]()
                 if let nightBefore {
                     // Need last night's HR to compare against
                     if let sleepingHeartRate = self.sleepingHeartRate(in: nightBefore, deviceId: deviceId, context: context) {
                         let nightEnd = self.sessions(in: nightBefore, deviceId: deviceId, context: context).filter { !$0.isNap }.compactMap(\.end).max() ?? .distantPast
-                        detected = SleepAnalyzer.analyze(window: window, activity: activity, heartRates: heartRates, daytimeMedian: daytimeMedian, sleepingHeartRate: sleepingHeartRate, offWrist: offWrist).filter { nap in
-                            nap.start >= nightEnd && !dismissedNaps.contains { nap.start.timeIntervalSince1970 < $0[1] && nap.end.timeIntervalSince1970 > $0[0] }
-                        }
+                        detected = SleepAnalyzer.analyze(window: window, activity: activity, heartRates: heartRates, daytimeMedian: daytimeMedian, sleepingHeartRate: sleepingHeartRate, offWrist: offWrist).filter { $0.start >= nightEnd }
                     }
                 } else {
                     let recentHeartRate = self.recentSleepingHeartRate(before: window.start, deviceId: deviceId, context: context)
                     detected = SleepAnalyzer.analyze(window: analysisWindow, activity: activity, heartRates: heartRates, daytimeMedian: daytimeMedian, recentSleepingHeartRate: recentHeartRate, offWrist: offWrist).filter { $0.start < window.end }
+                }
+
+                detected.removeAll { sleep in
+                    (nightBefore != nil || sleep.end <= napCutoff) && dismissedNaps.contains { sleep.start.timeIntervalSince1970 < $0[1] && sleep.end.timeIntervalSince1970 > $0[0] }
                 }
 
                 // Redo the whole night each time so late data replaces the first guess
@@ -157,7 +162,7 @@ class SleepManager: ObservableObject {
                     session.asleepMinutes = Int32(sleep.asleepMinutes)
                     session.awakeMinutes = Int32(sleep.awakeMinutes)
                     session.minutes = Data(sleep.minutes.map { $0.rawValue })
-                    session.isNap = nightBefore != nil
+                    session.isNap = nightBefore != nil || sleep.end <= napCutoff
 
                     if isFinal {
                         newlyFinalized.append(session)

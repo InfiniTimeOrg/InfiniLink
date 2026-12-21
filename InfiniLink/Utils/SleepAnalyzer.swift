@@ -32,6 +32,7 @@ struct SleepAnalyzer {
     static let windowStartHour = 18
     static let windowEndHour = 12
     static let scheduleMarginMinutes = 180 // Wiggle room around the schedule
+    static let earlySleepMinutes = 120 // Extra time before that so an early night isn't cut off
     static let stillFractionOfDaytime = 0.15 // A minute counts as still below this fraction of the median daytime activity
     static let fallbackStillThreshold = 2000.0 // Used until there's enough daytime activity to compare against
     static let nightStillMultiplier = 1.5 // A minute counts as still below this multiple of the night's resting activity
@@ -44,6 +45,9 @@ struct SleepAnalyzer {
     static let maximumGapMinutes = 30
     static let minimumSessionMinutes = 60
     static let minimumNotWornMinutes = 15 // Still with no HR this long means the watch is off, since HR is reliable when still
+    static let notWornStillMultiplier = 2.0 // Sensor noise off the wrist can read a bit above still
+    static let removalMinutes = 5 // Taking the watch off shows up as movement this soon before
+    static let removalMultiplier = 5.0 // How far above still that movement needs to be
     static let maximumFilledGapMinutes = 10
     static let minimumNapMinutes = 20
     static let napHeartRateMargin = 10.0 // How far above last night's sleeping HR a nap can be
@@ -54,7 +58,7 @@ struct SleepAnalyzer {
         let schedule = SleepManager.shared.schedule
         guard schedule.enabled else { return (windowStartHour * 60, windowEndHour * 60) }
 
-        return ((schedule.bedtime - scheduleMarginMinutes + 1440) % 1440, (schedule.wake + scheduleMarginMinutes) % 1440)
+        return ((schedule.bedtime - scheduleMarginMinutes - earlySleepMinutes + 1440) % 1440, (schedule.wake + scheduleMarginMinutes) % 1440)
     }
 
     static func window(containing date: Date) -> DateInterval? {
@@ -132,12 +136,15 @@ struct SleepAnalyzer {
             if index < minuteCount && activityByMinute[index] == nil && heartByMinute[index] == nil {
                 continue // Dropped connection
             }
-            let isFlat = index < minuteCount && (activityByMinute[index] ?? .infinity) < stillThreshold && heartByMinute[index] == nil
+            let isFlat = index < minuteCount && (activityByMinute[index] ?? .infinity) < stillThreshold * notWornStillMultiplier && heartByMinute[index] == nil
             if isFlat {
                 runStart = runStart ?? index
                 flatCount += 1
             } else if let start = runStart {
-                if flatCount >= minimumNotWornMinutes {
+                // Without movement first it's just missed HR, but it could've come off while disconnected
+                let before = activityByMinute[max(0, start - removalMinutes)..<start]
+                let wasRemoved = before.isEmpty || before.contains { $0.map { $0 >= stillThreshold * removalMultiplier } ?? true }
+                if flatCount >= minimumNotWornMinutes && wasRemoved {
                     for flat in start..<index {
                         activityByMinute[flat] = nil
                     }
