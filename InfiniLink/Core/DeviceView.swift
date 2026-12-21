@@ -259,7 +259,7 @@ struct DeviceView: View {
                 }
             }
         }
-        .navigationTitle(showNavigationTitle ? deviceManager.name : "")
+        .navigationTitle(deviceManager.name)
         .navigationBarTitleDisplayMode(.inline)
         .onPreferenceChange(ScrollOffsetPreferenceKey.self) { values in
             guard let value = values.first else { return }
@@ -267,6 +267,10 @@ struct DeviceView: View {
             self.showNavigationTitle = (value <= -135)
         }
         .toolbar {
+            ToolbarItem(placement: .principal) {
+                Text(showNavigationTitle ? deviceManager.name : "")
+                    .font(.headline)
+            }
             ToolbarItem(placement: .topBarLeading) {
                 Button {
                     showMyDevicesSheet = true
