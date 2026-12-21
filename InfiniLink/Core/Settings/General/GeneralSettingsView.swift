@@ -48,6 +48,8 @@ struct GeneralSettingsView: View {
                 } label: {
                     ListRowView(title: "Health Details", icon: "figure.walk", iconColor: .gray)
                 }
+            }
+            Section {
                 NavigationLink {
                     DataSyncView()
                 } label: {
