@@ -23,7 +23,8 @@ struct HealthTrends {
     let persistenceController = PersistenceController.shared
 
     private let minimumSamples = 5
-    private let stillMinutes = 5 // HR takes about 4 minutes of rest to settle
+    private let stillMinutes = 3
+    private let stillFractionOfDaytime = 0.75 // Sitting still during the day moves more than sleep does
     private let sleepBuffer: TimeInterval = 1800 // Lying in bed around sleep isn't daytime rest
 
     func restingHeartRates(days: Int, deviceId: String, completion: @escaping ([RestingHeartRateDay]) -> Void) {
@@ -37,15 +38,19 @@ struct HealthTrends {
         context.perform {
             let range = DateInterval(start: start, end: Date())
 
-            let heartRates = self.points(HeartDataPoint.self, in: range, deviceId: deviceId, context: context).compactMap { point in
-                point.timestamp.map { (date: $0, value: point.value) }
+            // One reading a minute so manual measurements don't outweigh the rest of the day
+            var lastMinute = -1
+            let heartRates = self.points(HeartDataPoint.self, in: range, deviceId: deviceId, context: context).compactMap { point -> (date: Date, value: Double)? in
+                guard let timestamp = point.timestamp, Int(timestamp.timeIntervalSince1970 / 60) != lastMinute else { return nil }
+                lastMinute = Int(timestamp.timeIntervalSince1970 / 60)
+                return (timestamp, point.value)
             }
             let activity = self.points(MotionActivityPoint.self, in: range, deviceId: deviceId, context: context).compactMap { point in
                 point.timestamp.map { (date: $0, value: point.value) }
             }
             let sleepIntervals = self.sleepIntervals(in: range, deviceId: deviceId, context: context)
 
-            let stillThreshold = SleepAnalyzer.stillThreshold(daytimeMedian: SleepAnalyzer.daytimeMedian(of: activity))
+            let stillThreshold = SleepAnalyzer.daytimeMedian(of: activity).map { $0 * self.stillFractionOfDaytime }
             var activityByMinute = [Int: Double]()
             for point in activity {
                 activityByMinute[Int(point.date.timeIntervalSince1970 / 60)] = point.value
@@ -69,7 +74,7 @@ struct HealthTrends {
                     let isNight = night.start < night.end ? (night.start..<night.end).contains(minuteOfDay) : minuteOfDay >= night.start || minuteOfDay < night.end
                     guard !isNight, !sleepIntervals.contains(where: { $0.start.addingTimeInterval(-sleepBuffer) <= sample.date && sample.date < $0.end.addingTimeInterval(sleepBuffer) }) else { return false }
 
-                    guard !activityByMinute.isEmpty else { return true }
+                    guard let stillThreshold else { return true }
                     let minute = Int(sample.date.timeIntervalSince1970 / 60)
                     return (1...stillMinutes).allSatisfy { (activityByMinute[minute - $0] ?? .infinity) < stillThreshold }
                 }
