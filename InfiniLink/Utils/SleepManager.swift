@@ -200,11 +200,8 @@ class SleepManager: ObservableObject {
         }
     }
 
-    func generateTestSession() {
+    func generateTestSession(justWokeUp: Bool = false) {
         guard let deviceId = deviceManager.pairedDeviceID else { return }
-
-        let start = Calendar.current.startOfDay(for: Date()).addingTimeInterval(-Double.random(in: 30...120) * 60)
-        guard let window = SleepAnalyzer.window(containing: start) else { return }
 
         let target = Int.random(in: 390...510)
         var minutes = [SleepState]()
@@ -215,6 +212,16 @@ class SleepManager: ObservableObject {
             }
             minutes += Array(repeating: .asleep, count: Int.random(in: 30...90))
         } while minutes.count < target
+
+        var start = Calendar.current.startOfDay(for: Date()).addingTimeInterval(-Double.random(in: 30...120) * 60)
+        if justWokeUp {
+            let wake = Date().addingTimeInterval(-28 * 60)
+            guard let latest = SleepAnalyzer.latestWindow(before: wake) else { return }
+            start = max(latest.start, wake.addingTimeInterval(-Double(minutes.count) * 60))
+            minutes = Array(minutes.prefix(Int(wake.timeIntervalSince(start) / 60)))
+            guard minutes.count >= SleepAnalyzer.minimumSessionMinutes else { return }
+        }
+        guard let window = SleepAnalyzer.window(containing: start) else { return }
 
         let context = persistenceController.container.viewContext
         for existing in sessions(in: window, deviceId: deviceId, context: context) where !existing.isNap {

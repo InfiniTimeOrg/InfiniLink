@@ -141,6 +141,9 @@ struct DeveloperView: View {
                 Button("Test Sleep") {
                     SleepManager.shared.generateTestSession()
                 }
+                Button("Test Sleep (Just Woke Up)") {
+                    SleepManager.shared.generateTestSession(justWokeUp: true)
+                }
             }
             Section {
                 Button("Test Music") {

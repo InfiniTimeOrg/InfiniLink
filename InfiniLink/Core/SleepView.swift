@@ -78,6 +78,8 @@ struct SleepView: View {
     @StateObject private var editor = WatchSettingsEditor()
 
     @State private var sessions = [SleepSession]()
+    @State private var now = Date()
+    @State private var clock = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
     private var nightSessions: [SleepSession] {
         sessions.filter { !$0.isNap }
@@ -94,6 +96,10 @@ struct SleepView: View {
         return nightSessions.filter { window.contains($0.start ?? .distantPast) }
     }
 
+    private var isTracking: Bool {// Still asleep until we're up long enough that the sleep can't continue
+        lastNight.last?.end.map { now.timeIntervalSince($0) < Double(SleepAnalyzer.maximumGapMinutes) * 60 } ?? false
+    }
+
     private var lastNightAsleep: Int {
         lastNight.reduce(0) { $0 + Int($1.asleepMinutes) }
     }
@@ -102,7 +108,10 @@ struct SleepView: View {
     }
 
     private var runs: [SleepRun] {
-        lastNight.flatMap(runs(for:))
+        lastNight.enumerated().flatMap { index, session -> [SleepRun] in
+            guard index > 0, let end = lastNight[index - 1].end, let start = session.start, start > end else { return runs(for: session) }
+            return [SleepRun(state: .awake, start: end, end: start)] + runs(for: session)
+        }
     }
 
     private func runs(for session: SleepSession) -> [SleepRun] {
@@ -225,13 +234,11 @@ struct SleepView: View {
         }
     }
     private var lastNightWakeUps: Int {
-        runs.filter { $0.state == .awake }.count + max(0, lastNight.count - 1)
+        runs.filter { $0.state == .awake }.count
     }
 
     private var headerSubtitle: String? {
-        guard let start = lastNight.first?.start, let end = lastNight.last?.end else {
-            return NSLocalizedString("No sleep recorded last night", comment: "")
-        }
+        guard !isTracking, let start = lastNight.first?.start, let end = lastNight.last?.end else { return nil }
         if SleepAnalyzer.window(containing: start)?.start != SleepAnalyzer.latestWindow()?.start {
             return "\(start.formatted(.dateTime.weekday(.abbreviated).hour().minute())) – \(end.formatted(.dateTime.hour().minute()))"
         }
@@ -273,6 +280,7 @@ struct SleepView: View {
 
     private func load() {
         sessions = sleepManager.recentSessions()
+        now = Date()
     }
 
     var body: some View {
@@ -292,7 +300,7 @@ struct SleepView: View {
                     }
                 }
                 Section {
-                    DetailHeaderView(Header(title: duration(lastNightAsleep), subtitle: headerSubtitle, icon: "bed.double.fill", accent: .indigo), width: geo.size.width) {}
+                    DetailHeaderView(Header(title: isTracking || lastNightAsleep == 0 ? "--" : duration(lastNightAsleep), subtitle: headerSubtitle, icon: "bed.double.fill", accent: .indigo), width: geo.size.width) {}
                 }
                 .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                 .listRowBackground(Color.clear)
@@ -335,7 +343,11 @@ struct SleepView: View {
                         }
                     }
                 }
-                if !runs.isEmpty {
+                if isTracking {
+                    Section {
+                        EmptyChartView(.sleep, icon: "moon.zzz.fill", title: NSLocalizedString("Sleep is being tracked", comment: ""), subtitle: NSLocalizedString("Check back once you've been up for a bit", comment: ""))
+                    }
+                } else if !runs.isEmpty {
                     Section("Last Night") {
                         Chart {
                             ForEach(transitions, id: \.date) { transition in
@@ -434,8 +446,11 @@ struct SleepView: View {
                     }
                 }
                 if nights.allSatisfy({ $0.asleepMinutes == 0 && $0.napMinutes == 0 }) {
-                    Section {
-                        EmptyChartView(.sleep)
+                    // One empty chart is enough
+                    if !isTracking {
+                        Section {
+                            EmptyChartView(.sleep)
+                        }
                     }
                 } else {
                     Section("Past Week") {
@@ -529,6 +544,7 @@ struct SleepView: View {
         }
         .navigationTitle("Sleep")
         .navigationBarTitleDisplayMode(.inline)
+        .onReceive(clock) { now = $0 }
         .onAppear {
             load()
             if sleepManager.hasRequiredMeasurements {

@@ -21,11 +21,17 @@ struct Line: Shape {
 
 struct EmptyChartView: View {
     let chartType: ChartType
+    var icon: String?
+    var title: String?
+    var subtitle: String?
     
     private let backgroundColor = Color.primary.opacity(0.35)
     
-    init(_ chartType: ChartType) {
+    init(_ chartType: ChartType, icon: String? = nil, title: String? = nil, subtitle: String? = nil) {
         self.chartType = chartType
+        self.icon = icon
+        self.title = title
+        self.subtitle = subtitle
     }
     
     var body: some View {
@@ -40,13 +46,13 @@ struct EmptyChartView: View {
                 }
             }
             VStack(spacing: 5) {
-                Image(systemName: chartType.icon)
+                Image(systemName: icon ?? chartType.icon)
                     .font(.system(size: 40))
                     .foregroundStyle(Color(.lightGray))
                 VStack {
-                    Text("Nothing to see here")
+                    Text(title ?? NSLocalizedString("Nothing to see here", comment: ""))
                         .font(.title2.weight(.bold))
-                    Text("There isn't any \(chartType.name) data to show")
+                    Text(subtitle ?? String(localized: "There isn't any \(chartType.name) data to show"))
                         .foregroundStyle(.gray)
                 }
             }

@@ -617,6 +617,9 @@
     "Charging Live Activity" : {
 
     },
+    "Check back once you've been up for a bit" : {
+
+    },
     "Checking for updates..." : {
 
     },
@@ -1570,9 +1573,6 @@
     "No pull requests match your search." : {
 
     },
-    "No sleep recorded last night" : {
-
-    },
     "Not Authorized" : {
 
     },
@@ -1980,6 +1980,9 @@
     "Sleep Avg" : {
 
     },
+    "Sleep is being tracked" : {
+
+    },
     "Sleep Schedule" : {
 
     },
@@ -2107,6 +2110,9 @@
 
     },
     "Test Sleep" : {
+
+    },
+    "Test Sleep (Just Woke Up)" : {
 
     },
     "Test Steps" : {
