@@ -384,7 +384,9 @@ struct HeartChartView: View {
     var body: some View {
         Group {
             if firstReadingDate == nil {
-                EmptyChartView(.heart)
+                Section {
+                    EmptyChartView(.heart)
+                }
             } else {
                 Section {
                     chart()

@@ -214,7 +214,9 @@ struct BatteryChartView: View {
     var body: some View {
         Group {
             if points.count <= 1 {
-                EmptyChartView(.battery)
+                Section {
+                    EmptyChartView(.battery)
+                }
             } else {
                 Section {
                     chart()

@@ -31,11 +31,11 @@ enum ChartType: String {
         case .steps:
             return "shoeprints.fill"
         case .heart:
-            return "heart.fill"
+            return "heart.slash.fill"
         case .battery:
-            return "battery.25.fill"
+            return "bolt.slash.fill"
         case .sleep:
-            return "bed.double.fill"
+            return "zzz"
         }
     }
 }
