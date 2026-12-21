@@ -38,13 +38,7 @@ struct HealthTrends {
         context.perform {
             let range = DateInterval(start: start, end: Date())
 
-            // One reading a minute so manual measurements don't outweigh the rest of the day
-            var lastMinute = -1
-            let heartRates = self.points(HeartDataPoint.self, in: range, deviceId: deviceId, context: context).compactMap { point -> (date: Date, value: Double)? in
-                guard let timestamp = point.timestamp, Int(timestamp.timeIntervalSince1970 / 60) != lastMinute else { return nil }
-                lastMinute = Int(timestamp.timeIntervalSince1970 / 60)
-                return (timestamp, point.value)
-            }
+            let heartRates = self.heartRates(in: range, deviceId: deviceId, context: context)
             let activity = self.points(MotionActivityPoint.self, in: range, deviceId: deviceId, context: context).compactMap { point in
                 point.timestamp.map { (date: $0, value: point.value) }
             }
@@ -68,7 +62,7 @@ struct HealthTrends {
                 }
 
                 let restingSamples = heartRates[dayStartIndex..<heartIndex].filter { sample in
-                    guard sample.value > 0, sample.date >= day else { return false }
+                    guard sample.date >= day else { return false }
 
                     let minuteOfDay = calendar.component(.hour, from: sample.date) * 60 + calendar.component(.minute, from: sample.date)
                     let isNight = night.start < night.end ? (night.start..<night.end).contains(minuteOfDay) : minuteOfDay >= night.start || minuteOfDay < night.end
@@ -91,15 +85,14 @@ struct HealthTrends {
         }
     }
 
-    // Today's averages
-    // Sleep from the last 24 hours counted in full since it spans two days
+    // Averages over the last 24 hours
+    // Sleep and workouts that end in it are counted in full
     func heartRateAverages(deviceId: String, activeWorkoutStart: Date?, completion: @escaping (HeartRateAverages) -> Void) {
-        let start = Calendar.current.startOfDay(for: Date())
-
         let context = persistenceController.container.newBackgroundContext()
         context.perform {
             let now = Date()
-            let sleep = self.sleepIntervals(in: DateInterval(start: now.addingTimeInterval(-86400), end: now), deviceId: deviceId, context: context)
+            let start = now.addingTimeInterval(-86400)
+            let sleep = self.sleepIntervals(in: DateInterval(start: start, end: now), deviceId: deviceId, context: context)
 
             let request: NSFetchRequest<UserExercise> = UserExercise.fetchRequest()
             request.predicate = NSPredicate(format: "deviceId == %@ AND endDate >= %@", deviceId, start as NSDate)
@@ -108,22 +101,20 @@ struct HealthTrends {
                 return DateInterval(start: start, end: end)
             } + [activeWorkoutStart.map { DateInterval(start: $0, end: now) }].compactMap { $0 }
 
-            let fetchStart = sleep.map { $0.start }.min().map { Swift.min($0, start) } ?? start
-            let samples = self.points(HeartDataPoint.self, in: DateInterval(start: fetchStart, end: now), deviceId: deviceId, context: context).compactMap { point -> (date: Date, value: Double)? in
-                guard let timestamp = point.timestamp, point.value > 0 else { return nil }
-                return (timestamp, point.value)
-            }
+            let fetchStart = (sleep + workouts).map { $0.start }.min().map { Swift.min($0, start) } ?? start
+            let samples = self.heartRates(in: DateInterval(start: fetchStart, end: now), deviceId: deviceId, context: context)
 
             let isAsleep = { (date: Date) in sleep.contains { $0.contains(date) } }
             let isWorkingOut = { (date: Date) in workouts.contains { $0.contains(date) } }
+            // HR is sparse so a short workout might only get a few readings
             let average = { (values: [Double]) -> Double? in
-                values.count >= self.minimumSamples ? values.reduce(0, +) / Double(values.count) : nil
+                values.count >= 3 ? values.reduce(0, +) / Double(values.count) : nil
             }
 
             let averages = HeartRateAverages(
                 awake: average(samples.filter { $0.date >= start && !isAsleep($0.date) && !isWorkingOut($0.date) }.map { $0.value }),
                 sleep: average(samples.filter { isAsleep($0.date) }.map { $0.value }),
-                workout: average(samples.filter { $0.date >= start && isWorkingOut($0.date) }.map { $0.value })
+                workout: average(samples.filter { isWorkingOut($0.date) }.map { $0.value })
             )
 
             DispatchQueue.main.async {
@@ -168,6 +159,15 @@ struct HealthTrends {
         request.sortDescriptors = [NSSortDescriptor(key: "timestamp", ascending: true)]
 
         return (try? context.fetch(request)) ?? []
+    }
+
+    private func heartRates(in range: DateInterval, deviceId: String, context: NSManagedObjectContext) -> [(date: Date, value: Double)] {
+        var lastMinute = -1
+        return points(HeartDataPoint.self, in: range, deviceId: deviceId, context: context).compactMap { point in
+            guard let timestamp = point.timestamp, point.value > 0, Int(timestamp.timeIntervalSince1970 / 60) != lastMinute else { return nil }
+            lastMinute = Int(timestamp.timeIntervalSince1970 / 60)
+            return (timestamp, point.value)
+        }
     }
 
     private func sleepIntervals(in range: DateInterval, deviceId: String, context: NSManagedObjectContext) -> [DateInterval] {
